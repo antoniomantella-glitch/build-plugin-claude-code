@@ -4,7 +4,8 @@
 #   preflight.sh --executor <triple> --frontend <triple> --reviewer <triple> --consult <triple> \
 #                --judge <triple> [--docs <triple>|none] [--dir </abs/project>]
 #
-# A triple is `agy`, `agy:<model name>`, `codex:<slug>:<effort>`, or `claude:<model>[:<effort>]`.
+# A triple is `agy`, `agy:<model name>`, `codex:<slug>:<effort>`, or `claude:<model>[:<effort>]`,
+# optionally `<triple>|<fallback triple>` (quota fallback, reference/roles.md); both must answer.
 # Prints one RESOLVED line per role (the exact string to record in the manifest), a MEMORY line,
 # any OPEN BUILD elsewhere on this machine, the REDIRECT list of outbound delivery variables,
 # and exits 0; or prints FAIL with the reason and exits 1. A model out of quota is a FAIL that
@@ -22,8 +23,8 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 1;;
   esac
 done
-EXEC="${EXEC:-agy}"; FE="${FE:-agy}"; REV="${REV:-codex:gpt-6.1-sol:high}"; CON="${CON:-claude:fable:high}"
-JUD="${JUD:-claude:opus:medium}"; DOCS="${DOCS:-agy}"
+EXEC="${EXEC:-agy|codex:gpt-6.1-sol:high}"; FE="${FE:-agy|claude:opus:high}"; REV="${REV:-codex:gpt-6.1-sol:high}"; CON="${CON:-claude:fable:high}"
+JUD="${JUD:-claude:opus:medium}"; DOCS="${DOCS:-agy|codex:gpt-6.1-sol:high}"
 mkdir -p "$DIR/.build"
 OUT="$DIR/.build/preflight.txt"; : > "$OUT"
 TMP=$(mktemp -d)
@@ -93,7 +94,13 @@ for role in EXEC FE REV CON JUD DOCS; do
   val="${!role}"   # indirect: a model name with spaces stays one value
   case "$role" in EXEC) n=executor;; FE) n=frontend;; REV) n=reviewer;; CON) n=consult;; JUD) n=judge;; DOCS) n=docs;; esac
   [ "$role" = "DOCS" ] && [ "$val" = "none" ] && continue
-  r=$(resolve "$val" "$n") || exit 1
+  r=""
+  IFS='|' read -r -a parts <<< "$val"
+  [ "${#parts[@]}" -le 2 ] || fail "$n has more than one fallback: $val"
+  for part in "${parts[@]}"; do
+    rp=$(resolve "$part" "$n") || exit 1
+    r="${r:+$r|}$rp"
+  done
   say "RESOLVED $n=$r"
 done
 [ "$DOCS" = "none" ] && say "RESOLVED docs=none"

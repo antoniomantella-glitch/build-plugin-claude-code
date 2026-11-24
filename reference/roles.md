@@ -4,12 +4,12 @@ A build has six roles. Each is one engine, one model, one effort, chosen when `/
 
 | Role | What it does | Default |
 |---|---|---|
-| `executor` | Builds every backend, mixed-logic, and non-visual item; runs every fix round on those layers; runs the e2e work. | `agy` (top Gemini model, High) |
-| `frontend` | Builds and fixes every visual surface, under the impeccable discipline. | `agy` (top Gemini model, High) |
+| `executor` | Builds every backend, mixed-logic, and non-visual item; runs every fix round on those layers; runs the e2e work. | `agy\|codex:gpt-6.1-sol:high` (agy, codex on quota) |
+| `frontend` | Builds and fixes every visual surface, under the impeccable discipline. | `agy\|claude:opus:high` (agy, Claude on quota) |
 | `reviewer` | Runs every review cycle: per item, and the whole-build gate. Reports only, never fixes. | `codex:gpt-6.1-sol:high` |
 | `consult` | The redesign consult. Reads the ledger and the code, returns one of three verdicts. | `claude:fable:high` |
 | `judge` | Verifies and scores every reviewer finding against the code and returns the findings table, so the orchestrator never opens code to check a finding (`judge-contract.md`). Also judges spec-certify cycles and doc rounds. | `claude:opus:medium` |
-| `docs` | Writes and updates the code docs under `docs/code/` after the whole-build review (`/build:docs`). | `agy` (top Gemini model, High) |
+| `docs` | Writes and updates the code docs under `docs/code/` after the whole-build review (`/build:docs`). | `agy\|codex:gpt-6.1-sol:high` (agy, codex on quota) |
 
 The judge should come from a different model family than the reviewer, which the defaults give (codex reviews, Claude judges); pre-flight notes a same-family pair and never refuses it. A Claude judge can also run the failing test that confirms a finding, which a read-only codex sandbox cannot.
 
@@ -21,7 +21,7 @@ The judge should come from a different model family than the reviewer, which the
 /build:build resume
 ```
 
-An engine value is `agy`, `codex:<model>:<effort>`, or `claude:<model>[:<effort>]`. A role not given takes its default. A bare `codex` means `codex:gpt-6.1-sol:high`. `docs=yes` (the default) writes the docs once and runs the mechanical check; `docs=full` adds the verification rounds; `docs=no` skips docs. Several spec paths run in order, each with its own ledger. Examples:
+An engine value is `agy`, `codex:<model>:<effort>`, or `claude:<model>[:<effort>]`, optionally followed by `|` and a **quota fallback** engine of the same form (`executor=agy|codex:gpt-6.1-sol:high`). A role given without `|` has no fallback, even where its default has one. A role not given takes its default. A bare `codex` means `codex:gpt-6.1-sol:high`. `docs=yes` (the default) writes the docs once and runs the mechanical check; `docs=full` adds the verification rounds; `docs=no` skips docs. Several spec paths run in order, each with its own ledger. Examples:
 
 ```
 /build:build specs/dm-inbox.md
@@ -52,9 +52,13 @@ Run `scripts/preflight.sh --dir <project>` with the six resolved triples (`--doc
 
 Pre-flight failure is permitted stop 1 in `unattended-contract.md`. Nothing is built before it passes. The manifest records the pre-flight result and the six resolved triples verbatim.
 
+## Quota fallback
+
+A role written `primary|fallback` is still one locked role: the user chose both engines at invocation, so switching between them is never a substitution. Every launch of the role starts on the primary. When the primary's launch exits `7` (quota or rate limit), relaunch the same run on the fallback at once, without the backoff: same brief plus one line saying the previous engine stopped on quota and its partial work is on disk to continue and verify, run tag `<tag>-fb`, nothing restored. Record it with `ledger.py backoff --minutes 0 --reason "<primary> quota: <tag> moved to <fallback>"`. The next launch of the role starts on the primary again. Only when the fallback also exits `7`, or the role has no fallback, does the backoff in `unattended-contract.md` apply. Any other failure follows the retry ladder on the engine that failed; a fallback is never used for anything but quota.
+
 ## Locked means locked
 
-During the run, a role's engine may fail. The retry ladder in `unattended-contract.md` applies, always on the same engine. If the ladder is exhausted, the run stops with a report (permitted stop 2). Under no circumstance does the orchestrator:
+During the run, a role's engine may fail. A declared quota fallback (above) is part of the role, not an exception to this section. The retry ladder in `unattended-contract.md` applies, always on the same engine. If the ladder is exhausted, the run stops with a report (permitted stop 2). Under no circumstance does the orchestrator:
 
 - route an executor task to the reviewer engine, or the reverse;
 - spawn a Claude subagent because agy or codex is slow, rate-limited, or dead;

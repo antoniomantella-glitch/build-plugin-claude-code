@@ -10,7 +10,7 @@ argument-hint: "<spec-path> [<spec-path>...] [executor=..] [frontend=..] [review
 
 Execute each spec end to end, one item at a time, under `reference/unattended-contract.md`. Read it, then `reference/roles.md`, `reference/scoring.md`, `reference/ledger.md`, and `reference/local-environment.md` before anything else. They are the rules; this file is the procedure. Resolve the plugin root once with the command in `roles.md` ("Where the plugin root is"): it prints an absolute path, and every `$PLUGIN_ROOT` below means that path written literally into the command, never a shell variable. After `ledger.py init` pins the plugin, resolve it again: from then on it prints the pinned copy under `.build/plugin/`.
 
-The process is mandatory. Do not skip, reorder, batch, or parallelize steps. Never ask the user anything. Never announce a pick. Never write project code on the main thread. Never substitute a locked engine. Never poll. **End a turn only right after a background launch**: never after a sub-skill returns (`/build:review`, `/build:frontend-review-loop`, `/impeccable`, `/build:docs`), and never after writing a summary. No summary reaches the user before the final report, except the one-line `ledger.py status` that answers a goal check-in. The plugin's stop guard blocks a turn that ends with the build open and nothing running, and names the phase to continue from.
+The process is mandatory. Do not skip, reorder, batch, or parallelize steps. Never ask the user anything. Never announce a pick. Never write project code on the main thread. Never substitute a locked engine (a role's declared quota fallback is part of the role, `roles.md`). Never poll. **End a turn only right after a background launch**: never after a sub-skill returns (`/build:review`, `/build:frontend-review-loop`, `/impeccable`, `/build:docs`), and never after writing a summary. No summary reaches the user before the final report, except the one-line `ledger.py status` that answers a goal check-in. The plugin's stop guard blocks a turn that ends with the build open and nothing running, and names the phase to continue from.
 
 ## 0. Invocation, roles, pre-flight
 
@@ -105,7 +105,7 @@ Record what the report must lead with, as you learn it during the build: `ledger
 
 ## Rules that survive summarization
 
-- Six roles, locked from the invocation. A dead engine is retried on the same engine, then the run stops with a report. Memory kills and quota errors follow their own contract rules, never a role change.
+- Six roles, locked from the invocation. A dead engine is retried on the same engine, then the run stops with a report. Memory kills and quota errors follow their own contract rules: a quota error moves the run to the role's declared fallback when it has one, otherwise backs off; never another engine.
 - End a turn only right after a background launch. No summaries before the final report. Re-attach to a live engine; never launch a second.
 - Bundle items; never atomize. Reuse; never copy.
 - The scope gate and the copy check run before cycle 1; overscope is stripped byte-identically.
