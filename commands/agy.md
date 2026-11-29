@@ -17,7 +17,7 @@ agy sees nothing from this conversation, and it hangs at startup on a large inli
 
 ## 2. Model (silent, explicit)
 
-Always the first row of `agy models` at its top reasoning level (today `Gemini 3.8 Flash (High)`), passed explicitly with `--model` so nothing inherits agy's configured default. Inside `/build:build` the resolved name is passed in; use it verbatim. Drop to `(Medium)` only for genuinely mechanical work, never for review, debugging, security, or an ambiguous refactor. agy has no separate effort flag: the level is in the model name, and `--effort` fails the run instantly. Never announce the pick.
+Always the `(High)` row of the model family that the first row of `agy models` names (the first row itself may be a Medium variant), passed explicitly with `--model` so nothing inherits agy's configured default. Inside `/build:build` the resolved name is passed in; use it verbatim. Drop to `(Medium)` only for genuinely mechanical work, never for review, debugging, security, or an ambiguous refactor. agy has no separate effort flag: the level is in the model name, and `--effort` fails the run instantly. Never announce the pick.
 
 ## 3. Launch (one background Bash call, then wait)
 

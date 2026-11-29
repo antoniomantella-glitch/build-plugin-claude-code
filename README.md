@@ -2,9 +2,9 @@
 
 A [Claude Code](https://docs.claude.com/en/docs/claude-code) plugin for unattended, end-to-end builds. You write a spec with `/build:spec`, harden it with `/build:spec-certify`, then hand it to `/build:build`, which cuts it into items and drives each one through the same loop: build, review, fix, gate. It never asks you a question mid-run.
 
-The point of the plugin is that Claude does not write the project code. Six roles are locked at invocation, each one an engine plus a model plus an effort level, and Claude orchestrates between them. Nothing is silently substituted: if a locked engine dies, the run stops and reports instead of quietly falling back to something else.
+The point of the plugin is that Claude does not write the project code. Six roles are locked at invocation, each one an engine plus a model plus an effort level, and Claude orchestrates between them. Nothing is silently substituted: if a locked engine dies, the run stops and reports instead of quietly falling back to something else. The one exception is a quota fallback you declare yourself (below), which is part of the role, not a substitution.
 
-Shared as-is from my personal setup; expect rough edges. Read the skills before you run them. **macOS as shipped.**
+Shared as-is from my personal setup; expect rough edges. Read the skills before you run them. **Runs on macOS and Linux** (including inside a Docker container).
 
 ## Install
 
@@ -17,14 +17,14 @@ Shared as-is from my personal setup; expect rough edges. Read the skills before 
 
 | Role | What it does | Default engine |
 |---|---|---|
-| `executor` | Builds every backend, mixed-logic and non-visual item, runs the fix rounds on those layers, and does the end-to-end work. | `agy` (top Gemini model, High) |
-| `frontend` | Builds and fixes every visual surface, under the impeccable design discipline. | `agy` (top Gemini model, High) |
+| `executor` | Builds every backend, mixed-logic and non-visual item, runs the fix rounds on those layers, and does the end-to-end work. | `agy\|codex:gpt-6.1-sol:high` (agy, codex on quota) |
+| `frontend` | Builds and fixes every visual surface, under the impeccable design discipline. | `agy\|claude:opus:high` (agy, Claude on quota) |
 | `reviewer` | Runs every review cycle: per item, and the whole-build gate. Reports only, never fixes. | `codex:gpt-6.1-sol:high` |
 | `consult` | The redesign consult, called when fix rounds stop making progress. Reads the ledger and the code, returns one of three verdicts. | `claude:fable:high` |
 | `judge` | Verifies every reviewer finding against the real code and scores it on impact and likelihood, so the orchestrator never opens code to check a finding. Also judges spec-certify cycles and doc rounds. | `claude:opus:medium` |
-| `docs` | Writes and updates the code docs under `docs/code/` after the whole-build review. | `agy` (top Gemini model, High) |
+| `docs` | Writes and updates the code docs under `docs/code/` after the whole-build review. | `agy\|codex:gpt-6.1-sol:high` (agy, codex on quota) |
 
-An engine value is `agy`, `codex:<model>:<effort>`, or `claude:<model>[:<effort>]`. Any role you do not name takes its default. `docs=yes` (the default) writes the docs once and runs a mechanical check, `docs=full` adds verification rounds, and `docs=no` skips them.
+An engine value is `agy`, `codex:<model>:<effort>`, or `claude:<model>[:<effort>]`, optionally followed by `|` and a quota fallback engine of the same form (`executor=agy|codex:gpt-6.1-sol:high`). When the first engine hits a quota or rate limit, that launch restarts on the fallback at once instead of waiting; any other failure stays on the engine that failed. A role you name without `|` has no fallback, even where its default has one. Any role you do not name takes its default. `docs=yes` (the default) writes the docs once and runs a mechanical check, `docs=full` adds verification rounds, and `docs=no` skips them.
 
 ```
 /build:build specs/dm-inbox.md
@@ -51,7 +51,7 @@ The defaults in the table above are only defaults. Nothing in the plugin is hard
 
 What a valid engine value looks like:
 
-- **`agy`** takes no model and no effort. It always resolves to whatever sits at the top of `agy models` when the build starts, which is the newest Gemini at its highest reasoning level. Passing it an effort flag fails the run.
+- **`agy`** takes no model and no effort. It always resolves to the `(High)` row of the model family that the first row of `agy models` names when the build starts, which is the newest Gemini at its High reasoning level. Passing it an effort flag fails the run.
 - **`codex:<model>:<effort>`** needs both parts spelled out. Model slugs come from your own `~/.codex/models_cache.json`; efforts are `low`, `medium`, `high`, `xhigh` and `max`. Do not use `ultra`, which delegates internally and so is not a pinned role.
 - **`claude:<model>[:<effort>]`** takes `fable`, `opus`, `sonnet` or `haiku`, where `fable` and `opus` mean the latest of each line. The model is set per run, but the effort is not: Claude roles run at whatever their agent file under [`agents/`](./agents) declares, `high` as shipped except `judge` and `walker`, which ship at `medium`, because the harness has no per-call effort override. A third part here is recorded in the ledger for the reader and has to match that file. Raising or lowering a Claude role's effort means editing its agent file.
 
@@ -84,6 +84,7 @@ Opus rather than a smaller model because the orchestrator is the only participan
 |---|---|
 | [`/build:codex`](./commands/codex.md) | Delegates one task to the OpenAI `codex` CLI through the launch script: trust pre-flight, explicit model and effort, JSONL heartbeat, watchdog, oversized backstop, verbatim change report. |
 | [`/build:agy`](./commands/agy.md) | The same for `agy`, the Antigravity (Gemini) CLI: brief-by-file, explicit model, stream-json heartbeat, watchdog with automatic relaunch and resume. |
+| [`/build:state-audit`](./commands/state-audit.md) | Audits a codebase, directory or module for implicit state machines (a status or lifecycle the code tracks without ever naming it) that would drive concrete improvements if made explicit. Meant for a top model. |
 
 **Agents**: `agents/` holds the Claude subagent definitions. `build:executor`, `build:frontend`, `build:reviewer` and `build:docs` are used when those roles are set to a `claude:` engine; `build:consult` and `build:judge` are the default consult and judge; `build:walker` is the browser-walk subagent the frontend gate starts fresh for each pass.
 
@@ -95,7 +96,7 @@ Opus rather than a smaller model because the orchestrator is the only participan
 
 ## Requirements
 
-- **Claude Code** on macOS, with `python3` on the path (the ledger tool, the checks and the stop guard hook are Python).
+- **Claude Code** on macOS or Linux, with `python3` on the path (the ledger tool, the checks and the stop guard hook are Python).
 - **[`codex`](https://github.com/openai/codex)** (OpenAI CLI), authenticated, for any role set to a codex engine, which includes the default reviewer.
 - **`agy`** (Antigravity CLI, Gemini), authenticated, for any role set to `agy`, which includes both default executor roles and the default docs role.
 - **Playwright MCP** in the session, for any spec that declares a frontend surface.

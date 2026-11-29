@@ -54,7 +54,7 @@ Three cases are handled before the ladder counts anything:
 
 - **A harness kill of the launch script** (the background job reports `killed` without the watchdog having acted). The engine runs detached and may still be alive: check `.build/runs/<tag>.pid`. Alive: re-attach with `--attach <tag>` in one background call; it is not a failure. Dead: it counts as one failure, and a cold relaunch restores the snapshot first (`local-environment.md`).
 - **Exit 6, the engine died on SIGKILL** (usually macOS memory pressure). Free memory per `local-environment.md` and relaunch; the first one in a row on a run does not count, a second consecutive one counts as a normal failure.
-- **Exit 7, quota or rate limit.** Back off 5, then 15, then 30 minutes, each one background `sleep` recorded with `ledger.py backoff --minutes N --reason "<engine> quota"`, relaunching after each. Only after the 30-minute wait does a further quota failure count on the ladder. Never swap engines to escape a quota.
+- **Exit 7, quota or rate limit.** When the role declares a quota fallback (`primary|fallback`, `roles.md`), relaunch on the fallback at once, as `roles.md` describes; the backoff below applies only when the fallback also hits quota or there is none. Back off 5, then 15, then 30 minutes, each one background `sleep` recorded with `ledger.py backoff --minutes N --reason "<engine> quota"`, relaunching after each. Only after the 30-minute wait does a further quota failure count on the ladder. Never swap to an engine the role did not declare to escape a quota.
 
 ## Never on the main thread
 

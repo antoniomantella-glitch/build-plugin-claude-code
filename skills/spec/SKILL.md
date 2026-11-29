@@ -45,11 +45,23 @@ Every other rule in this skill is read under this one. The spec provisions the *
 - **Greenfield:** the fewest moving parts that satisfy the behavior. No layer, abstraction, or indirection without at least two real callers in this spec. No piece added because it might be needed later.
 - **When the user asks to simplify or remove** ("why all these checks", "simplify this", "remove that"), "smallest" is measured by the machinery left running afterwards, not by what is added. Deleting code that no longer feeds any decision counts as smaller than a bypass that leaves it running. A spec that answers a simplification request by adding a path around the old machinery has not done what was asked.
 
-Treat these as evidence the design is wrong, not as things to spec: a new background job or queue, a new service or long-running process, a new abstraction layer with a single caller, a caching layer, a state machine, or a configuration system. If the change appears to need one, the shape is wrong. Redesign toward the smaller change, and say in the spec that the heavy version was considered and rejected, so nobody rediscovers it later and builds it.
+Treat these as evidence the design is wrong, not as things to spec: a new background job or queue, a new service or long-running process, a new abstraction layer with a single caller, a caching layer, a state-machine framework or engine, or a configuration system. If the change appears to need one, the shape is wrong. Redesign toward the smaller change, and say in the spec that the heavy version was considered and rejected, so nobody rediscovers it later and builds it.
 
 When this pulls against any other rule here, including the regression rule below, the smaller change wins. Regression safety is proven with tests and review, not bought with architecture. Do not spec compatibility shims, dual-write paths, or feature flags as the way to stay safe.
 
 The rule is enforced by subtraction. When a line of the spec mandates or invites more change than the smallest one, the fix is to remove that line, never to prescribe the smaller shape in its place: the shape is still the implementer's call.
+
+## Implicit state machines (mandatory, every spec)
+
+Before writing, audit the code the change touches and find the implicit state machines in it: anything with a lifecycle whose states and transitions are not stated in one place.
+
+Put what you find in the spec under a `State machines touched` heading: for each one, its states as they exist today, where each state is stored, and what writes it. Verify it against the code like any other constraint. This describes code that already exists, so it is never a prescription, and it is not the banned framework above.
+
+- A state machine the change makes worse, or one the specced behavior cannot hold without, is a constraint of this spec. When an existing writer can undo what the change sets, tell the user before writing; they decide whether fixing that writer is part of this spec.
+- A problem that was already there and that the change neither worsens nor depends on stays out of the spec. Tell the user about it in the conversation; it is theirs to spec separately.
+- When the change touches none, write the single line `State machines touched: none.`
+
+The heading or the `none` line is always present, even though every other empty heading is dropped: `/build:spec-certify` checks it either way.
 
 ## Concision (non-negotiable)
 
@@ -98,10 +110,11 @@ In tight prose, in whatever order fits the build:
 - **Goal:** one or two lines. What this is and why it exists.
 - **What it must do:** the observable behavior and outcomes. The contract the build is judged against.
 - **Constraints:** the non-obvious rules, invariants, and integration points the implementer cannot infer alone. Each one verified against code. The smallest-change rule is always one of them, stated in one line, with any heavy shape that was considered and rejected.
+- **State machines touched:** the map from the section above, or the `none` line. Always present.
 - **Must not regress:** the named live surfaces the change can reach that must keep behaving identically, per the section above. Only when something live is in reach.
 - **Out of scope:** what NOT to build, so the implementer does not gold-plate.
 
-Drop any heading with nothing real to say. Never pad to fill a structure.
+Drop any heading with nothing real to say, except `State machines touched`. Never pad to fill a structure.
 
 ## Never name an engine or a model
 

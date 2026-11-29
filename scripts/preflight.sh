@@ -4,7 +4,8 @@
 #   preflight.sh --executor <triple> --frontend <triple> --reviewer <triple> --consult <triple> \
 #                --judge <triple> [--docs <triple>|none] [--dir </abs/project>]
 #
-# A triple is `agy`, `agy:<model name>`, `codex:<slug>:<effort>`, or `claude:<model>[:<effort>]`.
+# A triple is `agy`, `agy:<model name>`, `codex:<slug>:<effort>`, or `claude:<model>[:<effort>]`,
+# optionally `<triple>|<fallback triple>` (quota fallback, reference/roles.md); both must answer.
 # Prints one RESOLVED line per role (the exact string to record in the manifest), a MEMORY line,
 # any OPEN BUILD elsewhere on this machine, the REDIRECT list of outbound delivery variables,
 # and exits 0; or prints FAIL with the reason and exits 1. A model out of quota is a FAIL that
@@ -22,8 +23,8 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 1;;
   esac
 done
-EXEC="${EXEC:-agy}"; FE="${FE:-agy}"; REV="${REV:-codex:gpt-6.1-sol:high}"; CON="${CON:-claude:fable:high}"
-JUD="${JUD:-claude:opus:medium}"; DOCS="${DOCS:-agy}"
+EXEC="${EXEC:-agy|codex:gpt-6.1-sol:high}"; FE="${FE:-agy|claude:opus:high}"; REV="${REV:-codex:gpt-6.1-sol:high}"; CON="${CON:-claude:fable:high}"
+JUD="${JUD:-claude:opus:medium}"; DOCS="${DOCS:-agy|codex:gpt-6.1-sol:high}"
 mkdir -p "$DIR/.build"
 OUT="$DIR/.build/preflight.txt"; : > "$OUT"
 TMP=$(mktemp -d)
@@ -34,11 +35,22 @@ family() { echo "${1%%:*}"; }
 QUOTA_RE='429|rate.?limit|quota|usage limit|limit reached|RESOURCE_EXHAUSTED|insufficient_quota'
 
 AGY_TOP=""
+# The newest model family is the first row of `agy models`; within a family the list does not put
+# High first, so take the family from row one and pick its (High) row, falling back to row one.
+agy_top() {
+  local names first fam high
+  names=$(agy models 2>/dev/null | cut -f2)
+  first=$(printf '%s\n' "$names" | head -1)
+  [ -n "$first" ] || return 0
+  fam=$(printf '%s' "$first" | sed -E 's/ \([^()]*\)$//')
+  high=$(printf '%s\n' "$names" | grep -xF "$fam (High)" | head -1)
+  printf '%s\n' "${high:-$first}"
+}
 resolve_agy() {  # agy or agy:<name>
   local t="$1"
   if [ -z "$AGY_TOP" ]; then
     command -v agy >/dev/null || fail "agy CLI not installed"
-    AGY_TOP=$(agy models 2>/dev/null | head -1 | cut -f2)
+    AGY_TOP=$(agy_top)
     [ -n "$AGY_TOP" ] || fail "agy models returned nothing"
   fi
   if [ "$t" = "agy" ]; then echo "agy:$AGY_TOP"; else
@@ -87,21 +99,33 @@ resolve() {  # $1 triple, $2 role name (for the override hint)
 # resolve agy's top model once here: resolve() runs in a subshell, so a cache set inside it would not survive
 case "$EXEC $FE $REV $CON $JUD $DOCS" in *agy*)
   command -v agy >/dev/null || fail "agy CLI not installed"
-  AGY_TOP=$(agy models 2>/dev/null | head -1 | cut -f2); [ -n "$AGY_TOP" ] || fail "agy models returned nothing";;
+  AGY_TOP=$(agy_top); [ -n "$AGY_TOP" ] || fail "agy models returned nothing";;
 esac
 for role in EXEC FE REV CON JUD DOCS; do
   val="${!role}"   # indirect: a model name with spaces stays one value
   case "$role" in EXEC) n=executor;; FE) n=frontend;; REV) n=reviewer;; CON) n=consult;; JUD) n=judge;; DOCS) n=docs;; esac
   [ "$role" = "DOCS" ] && [ "$val" = "none" ] && continue
-  r=$(resolve "$val" "$n") || exit 1
+  r=""
+  IFS='|' read -r -a parts <<< "$val"
+  [ "${#parts[@]}" -le 2 ] || fail "$n has more than one fallback: $val"
+  for part in "${parts[@]}"; do
+    rp=$(resolve "$part" "$n") || exit 1
+    r="${r:+$r|}$rp"
+  done
   say "RESOLVED $n=$r"
 done
 [ "$DOCS" = "none" ] && say "RESOLVED docs=none"
 
 # Machine state: free memory, and any other open build that will compete for it.
-page=$(pagesize); total=$(sysctl -n hw.memsize)
-free_pages=$(vm_stat | awk '/Pages free|Pages inactive|Pages speculative/ {gsub("\\.","",$NF); s+=$NF} END {print s+0}')
-say "MEMORY: $((free_pages * page / 1073741824)) GB free or reclaimable of $((total / 1073741824)) GB"
+if [ -r /proc/meminfo ]; then   # Linux: MemAvailable already counts reclaimable cache
+  total=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) * 1024 ))   # kB; awk would print 1.5e+10
+  free=$(( $(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) * 1024 ))
+else
+  page=$(pagesize); total=$(sysctl -n hw.memsize)
+  free_pages=$(vm_stat | awk '/Pages free|Pages inactive|Pages speculative/ {gsub("\\.","",$NF); s+=$NF} END {print s+0}')
+  free=$((free_pages * page))
+fi
+say "MEMORY: $((free / 1073741824)) GB free or reclaimable of $((total / 1073741824)) GB"
 here=$(cd "$DIR" && pwd -P)
 find "$HOME/github" -maxdepth 6 -name node_modules -prune -o -path '*/.build/state.json' -print 2>/dev/null | while read -r st; do
   proj=$(cd "$(dirname "$st")/.." && pwd -P)

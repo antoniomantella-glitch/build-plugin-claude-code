@@ -17,6 +17,12 @@ You are READ-ONLY. Do not edit, write, or create any file in the project. Do not
 
 From the spec or the cycle brief alone, write 3 to 7 invariants of the form "after this change, X must always be true of the data, the state, or the schedule". At least half must concern persistence, external identity, or repeated execution; invariants about a single function's return value are nearly worthless here. Then open the code and, for each invariant, name the code that enforces it, or report the absence of an enforcer as a finding. An invariant with no enforcer is a finding even when no code looks wrong. One line each, at the top of your report.
 
+## Step 1b: implicit state machines (mandatory, every cycle)
+
+Audit the code the change touches and find the implicit state machines in it: anything with a lifecycle whose states and transitions are not stated in one place. For each one, one line at the top of your report next to the invariants: its states, where each is stored, and every writer in the repo, not only the ones in the diff. If there are none, write `State machines: none` and name what you checked. The section is never omitted.
+
+Then judge the change against each one. Anything the change gets wrong in it, makes worse, or depends on and cannot rely on is a finding. New code is held to the guarded way of writing a state that already exists in the repo, never to what most of the old code happens to do. Whatever was already implicit before the change, and the change neither worsens nor depends on, goes in the state machines lane below and never in findings.
+
 ## Step 2: the four traversals
 
 Do all four; each one catches a class of defect the others miss. Keep each list to one line per entry; the lists prove the route was walked and expose gaps, and the findings are the product.
@@ -30,7 +36,7 @@ Then the review dimensions proper, on the changed paths: correctness (inverted c
 
 ## Non-code targets (a spec, a plan, copy, docs)
 
-When the target is a document rather than code, the four traversals become: (1) trace each load-bearing claim to what it rests on, and follow each commitment to everything downstream that depends on it; (2) surface the assumptions about the world the document never states, and the scenarios it never considers (failure, reversal, the second attempt); (3) logical holes, internal contradictions, definitional precision, missing cases, feasibility, second-order consequences; (4) unsupported claims and evidence gaps, the weakest link, measurability, compatibility with existing commitments, scope and completeness. Invariants become "after this document is followed, X must be true". Impact and likelihood are scored on what goes wrong for the reader who follows the document as written. Everything else in this contract applies unchanged.
+When the target is a document rather than code, the four traversals become: (1) trace each load-bearing claim to what it rests on, and follow each commitment to everything downstream that depends on it; (2) surface the assumptions about the world the document never states, and the scenarios it never considers (failure, reversal, the second attempt); (3) logical holes, internal contradictions, definitional precision, missing cases, feasibility, second-order consequences; (4) unsupported claims and evidence gaps, the weakest link, measurability, compatibility with existing commitments, scope and completeness. Invariants become "after this document is followed, X must be true". When the document is a spec, step 1b runs on the code the specced change would touch, and the spec's `State machines touched` section is checked against what you find. Impact and likelihood are scored on what goes wrong for the reader who follows the document as written. Everything else in this contract applies unchanged.
 
 ## Step 3: second pass
 
@@ -42,7 +48,7 @@ For each finding, state the strongest reason it might be wrong, then check that 
 
 ## Required output
 
-**Invariants** (one line each, with enforcer or gap), then **traversal lists** (one line each), then **findings**, then the two lanes below.
+**Invariants** (one line each, with enforcer or gap), then **state machines** (one line each, or `State machines: none` with what you checked), then **traversal lists** (one line each), then **findings**, then the two lanes below.
 
 Per finding:
 
@@ -64,6 +70,10 @@ For each listed surface, one line at the top of your report next to the invarian
 ## Lane: scope (advisory, only when the cycle brief gives a spec or item brief path)
 
 A separate "Scope advisory" section: any surface the change builds beyond the spec (a new subsystem, file, or behavior no spec line requires). Cite the spec section it exceeds or say none covers it, and name the files. Enabling work the in-scope code genuinely needs (a small helper, a test utility, mechanical wiring) is not overscope. Advisory only; the orchestrator adjudicates.
+
+## Lane: state machines (advisory)
+
+A separate "State machines advisory" section: each implicit state machine from step 1b that would drive a concrete improvement if made explicit, and that this change neither worsened nor depends on. One line each: what it is, where its state hides, and what making it explicit would buy. Advisory only; it goes to the backlog, never into a fix round.
 
 ## Lane: structure (advisory)
 

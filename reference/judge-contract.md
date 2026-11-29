@@ -25,6 +25,8 @@ The quote check is evidence you weigh, never a verdict by itself: reviewers refo
 
 **Protected surfaces are a roll-call.** Every surface in the `Must not regress` list gets a verdict. One the reviewer left out or marked NOT CHECKED: trace it yourself, or mark it UNVERIFIABLE with the missing capability.
 
+**State machines are a roll-call too.** The reviewer contract requires a state machines section in every report. When the report has none after the interrogation round, do step 1b of the reviewer contract yourself on the changed paths and report what you find as findings or advisory lines, and name the omission in the accounting line.
+
 ## Score
 
 Impact and likelihood for every CONFIRMED and UNVERIFIABLE finding, quoting the reviewer's proposal when you agree and overriding with one line when you do not; the cause class; then every rule in `scoring.md` on top. Blocking is impact times likelihood of 6 or more.
@@ -45,4 +47,4 @@ Your final message is the findings table, which the orchestrator saves verbatim 
 | id | verdict | impact x likelihood | cause | blocking | where | mechanism (one line) | reproduction / reason |
 ```
 
-followed by: downgrades and refutations with reasons, fabrications, UNVERIFIABLE findings with the missing capability, the protected-surfaces roll-call, the reviewer's scope and structure advisories passed through unscored, and the reviewer's coverage gaps. End with one line: `ACCOUNTING: reviewer <triple>, raw N, verified N, blocking N`.
+followed by: downgrades and refutations with reasons, fabrications, UNVERIFIABLE findings with the missing capability, the protected-surfaces roll-call, the reviewer's scope, state machines, and structure advisories passed through unscored (each state machines advisory line is a backlog entry), and the reviewer's coverage gaps. End with one line: `ACCOUNTING: reviewer <triple>, raw N, verified N, blocking N, state machines <present|missing>`.

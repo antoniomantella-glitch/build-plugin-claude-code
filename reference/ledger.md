@@ -77,7 +77,7 @@ The surface and greenfield declarations are written when the item opens, never r
 |---|---|---|---|---|---|---|---|
 | - | scope-gate | scope-gate | 2 surfaces | 1 accepted (test util), 1 stripped (retry sweep, byte-identity verified) | n/a | green | proceed |
 | 1 | initial build | codex:gpt-6.1-sol:high | 7 | 5 (1 refuted: spec accepts stale read, line 41) | 2 (3x2 omission, 2x3 conflation) | green | shared root cause: rounding helper; fix-1 |
-| - | fix-1 | agy:Gemini 3.8 Flash (High) | n/a | n/a | n/a | green | 2 blocking + 1 ride-along closed |
+| - | fix-1 | agy:<resolved agy model> | n/a | n/a | n/a | green | 2 blocking + 1 ride-along closed |
 | 2 | confirming (after fix-1) | codex:gpt-6.1-sol:high | 3 | 3 | 1 (3x2 regression) | green | CONSULT -> NO REDESIGN (2 seams); fix-2 |
 | 3 | confirming (after fix-2) | codex:gpt-6.1-sol:high | 2 | 2 | 0 | green | EXIT (qualifying); residual x2 |
 | - | structure-gate | structure-gate | 0 violations | n/a | n/a | green | clean |
@@ -93,7 +93,7 @@ Cycle 2's blocking finding sits inside fix-1's change, so its cause class is `re
 
 `report` renders, in this order: a one-line verdict (with "NOT BROWSER-VERIFIED" when the frontend gate was degraded or not runnable); "What you must do to make it live" (from `live`); requirements not built (from `unbuilt`); spec deviations that change product behavior (from `deviation`); the items table and gates; the numbered residuals and backlog, in plain words; the commits main gained since the pre-build commit on files the build touched; the discipline check; the numbered notes, including any gap over 15 minutes between one run ending and the next starting (backoffs exempt). It deletes `.build/gates/`.
 
-The discipline check is mechanical: every recorded violation, every item without a closing row, every gate left `pending` (docs excepted), and every row whose engine is not the role its kind belongs to (cycle rows: the reviewer, plus the consult and the judge on the whole-build review; consult rows: the consult; fix rows: the executor or the frontend executor). Engines match by family and model, so `agy` and `agy:Gemini 3.8 Flash (High)` agree.
+The discipline check is mechanical: every recorded violation, every item without a closing row, every gate left `pending` (docs excepted), and every row whose engine is not the role its kind belongs to (cycle rows: the reviewer, plus the consult and the judge on the whole-build review; consult rows: the consult; fix rows: the executor or the frontend executor). Engines match by family and model, so `agy` and `agy:<resolved agy model>` agree.
 
 ## The state file
 
@@ -101,9 +101,9 @@ The discipline check is mechanical: every recorded violation, every item without
 {
   "build": "dm-inbox", "spec": "/repo/specs/dm-inbox.md", "started": "2026-09-06T14:02:11", "status": "open",
   "plugin": "/repo/.build/plugin",
-  "roles": {"executor": "agy:Gemini 3.8 Flash (High)", "frontend": "agy:Gemini 3.8 Flash (High)",
+  "roles": {"executor": "agy:<resolved agy model>", "frontend": "agy:<resolved agy model>",
             "reviewer": "codex:gpt-6.1-sol:high", "consult": "claude:fable:high",
-            "judge": "claude:opus:medium", "docs": "agy:Gemini 3.8 Flash (High)"},
+            "judge": "claude:opus:medium", "docs": "agy:<resolved agy model>"},
   "items": [{"n": 1, "name": "...", "status": "closed", "cycles": 2}, {"n": 2, "name": "...", "status": "open"}],
   "current": {"item": 2, "phase": "review", "cycle": 2, "snapshot": "item-2", "brief": "/repo/.build/briefs/item-2-fix-1.md", "run": "item-2-cycle-2"},
   "gates": {"frontend": "pending", "backend": "pending", "e2e": "pending", "docker": "n/a", "whole_build": "pending", "docs": "pending"}

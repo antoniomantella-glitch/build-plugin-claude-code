@@ -49,7 +49,9 @@ def discipline(s):
             allowed = [roles["executor"], roles["frontend"]]
         else:
             continue
-        if not any(_same(eng, x) for x in allowed if x):
+        # a role with a quota fallback is locked as `primary|fallback`: either engine is the role
+        engines = [p for x in allowed if x for p in x.split("|")]
+        if not any(_same(eng, x) for x in engines if x):
             where = heading.lstrip("# ").split(" -- surface")[0]
             out.append(f"engine substitution: `{eng}` ran a {kind} row under {where}; locked: {', '.join(allowed)}")
     missing = [it["n"] for it in s["items"] if it["status"] != "closed"]
