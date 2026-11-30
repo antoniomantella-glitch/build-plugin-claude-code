@@ -40,6 +40,9 @@ if (!$engine) {
   alarm $backstop;
   exec { $cmd[0] } @cmd or exit 127;
 }
+# A status file left by an earlier engine that had this same pid would make the new one look dead:
+# drop it before the pid is published, so nothing can read it as this engine's status.
+unlink "$exitbase.$engine", "$exitbase.$engine.tmp";
 open my $pf, '>', "$pidfile.tmp" or exit 1;
 print $pf "$engine\n";
 close $pf;
