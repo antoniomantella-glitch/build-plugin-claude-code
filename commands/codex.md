@@ -39,7 +39,7 @@ Never `ultra` (it auto-delegates inside codex). Slugs live in `~/.codex/models_c
   --brief <project>/.build/briefs/<tag>.md
 ```
 
-Add `--readonly` for a review or answer-only task. Run it with `run_in_background: true` and end the turn; the script carries the watchdog and wakes you exactly once, on exit. The engine runs detached: if the background job is killed, check `.build/runs/<tag>.pid` and re-attach with `--attach <tag>` while it lives. Never run `codex exec` by hand, never poll the log, never arm a Monitor. Never start a second codex run in the same directory while one is live.
+Add `--readonly` for a review or answer-only task. Run it with `run_in_background: true` and end the turn; the script carries the watchdog and wakes you exactly once, on exit. The engine runs detached: if the background job is killed, check `.build/runs/<tag>.pid` and re-attach with `--attach <tag>` while it lives. Exit 8 means the run outlived the script's wait limit (kept under the harness's two-hour cap): re-attach the same way. Never run `codex exec` by hand, never poll the log, never arm a Monitor. Never start a second codex run in the same directory while one is live.
 
 ## 4. Read the exit
 

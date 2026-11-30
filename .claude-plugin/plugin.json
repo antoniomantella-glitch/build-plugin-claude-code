@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "build",
   "displayName": "Build",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "The /build:build unattended build workflow: six locked roles (executor, frontend, reviewer, consult, judge, docs), one review skill whose findings a judge verifies and scores on impact and likelihood, the frontend, backend and docker gates, the code docs writer, the codex and agy delegation commands, the implicit state machines audit command, a stop guard hook that keeps an open build running, plus the launch scripts, the ledger tool, and the shared contracts they all read.",
   "author": {
     "name": "Manuel Colonna"

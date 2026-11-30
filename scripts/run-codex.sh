@@ -4,14 +4,15 @@
 # Usage:
 #   run-codex.sh --tag <tag> --brief </abs/brief.md> --model <slug> --effort <effort> [--readonly]
 #                [--read </abs/file>]... [--prompt "<text>"] [--dir </abs/project>]
-#                [--backstop 7200] [--freeze-limit 1200]
+#                [--backstop 7200] [--freeze-limit 1200] [--wait-limit 5400]
 #   run-codex.sh --attach <tag> [--dir </abs/project>]     # watch a run whose launcher was killed
 #
 # Writes <dir>/.build/runs/<tag>.jsonl (event log), <tag>.last.md (final message), <tag>.pid, and
-# <tag>.exit (the engine's wait status when this script saw it exit).
+# <tag>.exit (the engine's wait status, written by its supervisor when it exits).
 # Exit codes: 0 final message present, 2 finished with no final message (salvage printed),
 # 4 frozen and killed (salvage printed), 5 launch failed, 6 engine killed by SIGKILL (usually
-# macOS memory pressure), 7 quota or rate limit.
+# macOS memory pressure), 7 quota or rate limit, 8 still running at the wait limit (the engine
+# keeps working: relaunch with --attach <tag>).
 #
 # Recipe notes, all load-bearing:
 # - An untrusted project dir makes codex hang silently on a trust prompt; trust is per exact
@@ -20,13 +21,16 @@
 #   config default, which is pinned for interactive use.
 # - --json streams one event per step: the heartbeat the watchdog reads and a salvage trail.
 # - -o writes the final message to a file for verbatim relay.
-# - The engine runs in its own session (perl POSIX setsid), so a harness kill of this script
-#   leaves it running; `--attach <tag>` picks it up again.
+# - The engine runs fully detached under detach.pl (double fork, adopted by init). A harness that
+#   stops this script kills its whole process tree, setsid children included (Claude Code does so
+#   at a fixed 2h for any background command), so a plain setsid child died with it.
+# - This script stops waiting on its own at --wait-limit (default 5400s, well under that 2h), exiting 8
+#   with the engine still running, so the orchestrator re-attaches instead of being cut off.
 # - The perl alarm is the oversized backstop for when this script itself dies. Never size it down.
 # - Liveness and kills go by the captured PID, never by a process-table pattern.
 
 set -u
-TAG=""; BRIEF=""; MODEL=""; EFFORT=""; RO=0; PROMPT=""; DIR="$PWD"; BACKSTOP=7200; FREEZE_LIMIT=1200; ATTACH=""
+TAG=""; BRIEF=""; MODEL=""; EFFORT=""; RO=0; PROMPT=""; DIR="$PWD"; BACKSTOP=7200; FREEZE_LIMIT=1200; WAIT_LIMIT=5400; ATTACH=""; SCRIPT_START=$(date +%s)
 READS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,6 +43,7 @@ while [ $# -gt 0 ]; do
     --prompt) PROMPT="$2"; shift 2;;
     --dir) DIR="$2"; shift 2;;
     --backstop) BACKSTOP="$2"; shift 2;;
+    --wait-limit) WAIT_LIMIT="$2"; shift 2;;
     --freeze-limit) FREEZE_LIMIT="$2"; shift 2;;
     --attach) ATTACH="$2"; TAG="$2"; shift 2;;
     *) echo "unknown arg: $1" >&2; exit 5;;
@@ -50,7 +55,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG=".build/runs/$TAG.jsonl"; PIDF=".build/runs/$TAG.pid"; LAST=".build/runs/$TAG.last.md"; EXITF=".build/runs/$TAG.exit"
 alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 rm -f .build/stop-guard.count
-CODEX_PID=""; CHILD=0
+CODEX_PID=""
 
 finish() {  # print the final message or the salvage, and exit with the code the ladder reads
   python3 "$HERE/codex-report.py" "$LOG" "$LAST"
@@ -122,17 +127,20 @@ else
 
   : > "$LOG"
   printf '%s\n' "$PROMPT" > ".build/runs/$TAG.prompt"
-  perl -e 'use POSIX qw(setsid); setsid(); alarm shift; exec @ARGV' "$BACKSTOP" \
+  perl "$HERE/detach.pl" "$PIDF" "$EXITF" "$BACKSTOP" \
     codex exec --json --color never "${SANDBOX_ARGS[@]}" ${GITCHK[@]+"${GITCHK[@]}"} \
-    -m "$MODEL" -c model_reasoning_effort="$EFFORT" -o "$LAST" - < ".build/runs/$TAG.prompt" > "$LOG" 2>&1 &
-  CODEX_PID=$!; CHILD=1
-  echo "$CODEX_PID" > "$PIDF"
+    -m "$MODEL" -c model_reasoning_effort="$EFFORT" -o "$LAST" - < ".build/runs/$TAG.prompt" > "$LOG" 2>&1 \
+    || { echo "launch failed" >&2; exit 5; }
+  CODEX_PID="$(cat "$PIDF")"
   echo "launched codex pid=$CODEX_PID log=$LOG model=$MODEL effort=$EFFORT sandbox=$SANDBOX"
 fi
 
 started=$(date +%s); sleep 10 & wait $!; frozen=0
 while alive "$CODEX_PID"; do
   now=$(date +%s)
+  if [ $((now - SCRIPT_START)) -ge "$WAIT_LIMIT" ]; then
+    echo "STILL RUNNING after ${WAIT_LIMIT}s: codex pid=$CODEX_PID keeps working; relaunch with --attach $TAG"; exit 8
+  fi
   mt=$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null || echo "$now")   # GNU first: GNU `stat -f` prints filesystem info
   [ -s "$LOG" ] || mt=$started
   # all live children (codex keeps MCP servers alive too, so never judge by the first child only)
@@ -156,7 +164,7 @@ while alive "$CODEX_PID"; do
   fi
   sleep 30 & wait $!
 done
-st="unknown"
-if [ "$CHILD" -eq 1 ]; then wait "$CODEX_PID" 2>/dev/null; st=$?; fi
-echo "$st" > "$EXITF"; CODEX_PID=""
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF" ] && break; sleep 1; done   # written by the supervisor
+[ -s "$EXITF" ] || echo "unknown" > "$EXITF"
+CODEX_PID=""
 finish 2

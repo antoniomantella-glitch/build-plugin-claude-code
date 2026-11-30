@@ -52,7 +52,7 @@ Use the run tags `item-N-build`, `item-N-cycle-K`, `item-N-fix-K`, `item-N-consu
 
 **Waiting.** Launch with `run_in_background: true`, then end the turn: the harness re-invokes you when the script exits. Never `sleep` in a loop, never arm a Monitor for a launch script. In a non-interactive print session, which is never re-invoked, wait instead with one background `until ! kill -0 $(cat .build/runs/<tag>.pid) 2>/dev/null; do sleep 30; done`.
 
-**Read the result.** The report describes intent; the diff is the truth: `snapshot.sh changed item-N` and `snapshot.sh diff item-N`. A build run whose item has no changes against `item-N` is a failed round: re-brief and relaunch on the same engine. A relaunch that finds the work already on disk is a good run. Exit codes 6 (memory kill) and 7 (quota) follow the unattended contract, never a role change.
+**Read the result.** The report describes intent; the diff is the truth: `snapshot.sh changed item-N` and `snapshot.sh diff item-N`. A build run whose item has no changes against `item-N` is a failed round: re-brief and relaunch on the same engine. A relaunch that finds the work already on disk is a good run. Exit codes 6 (memory kill) and 7 (quota) follow the unattended contract, never a role change. Exit code 8 means the engine is still working past the launcher's wait limit: re-attach with `--attach <tag>` in one background call, never a relaunch.
 
 ### 2c. Scope gate and copy check (before any review cycle is paid)
 

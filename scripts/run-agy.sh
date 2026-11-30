@@ -6,13 +6,15 @@
 #              [--read </abs/file>]... [--conversation <id>] [--prompt "<text>"]
 #              [--add-dir </abs/dir>]... [--dir </abs/project>] [--backstop 3600]
 #              [--print-timeout <duration>] [--startup-limit 300] [--freeze-limit 1200]
+#              [--wait-limit 5400]
 #   run-agy.sh --attach <tag> [--dir </abs/project>]     # watch a run whose launcher was killed
 #
 # Writes <dir>/.build/runs/<tag>.jsonl (event log), <tag>.pid, and <tag>.exit (the engine's wait
-# status when this script saw it exit). Prints the report at exit.
+# status, written by its supervisor when it exits). Prints the report at exit.
 # Exit codes: 0 report present, 2 finished with no report, 3 startup hang (killed after one
 # automatic relaunch), 4 frozen (killed after one automatic resume), 5 launch failed,
-# 6 engine killed by SIGKILL (usually macOS memory pressure), 7 quota or rate limit.
+# 6 engine killed by SIGKILL (usually macOS memory pressure), 7 quota or rate limit,
+# 8 still running at the wait limit (the engine keeps working: relaunch with --attach <tag>).
 #
 # Recipe notes, all load-bearing:
 # - agy hangs on a large inline -p, so the prompt is tiny and points at files.
@@ -20,15 +22,18 @@
 # - --dangerously-skip-permissions is required even in plan mode or agy prompts and hangs.
 # - --mode plan is structurally read-only; the contract file must ALSO say report-only.
 # - Never pass --effort: it is rejected for any model whose name carries a level.
-# - The engine runs in its own session (perl POSIX setsid; macOS has no setsid command), so a
-#   harness kill of this script leaves it running; `--attach <tag>` picks it up again.
+# - The engine runs fully detached under detach.pl (double fork, adopted by init). A harness that
+#   stops this script kills its whole process tree, setsid children included (Claude Code does so
+#   at a fixed 2h for any background command), so a plain setsid child died with it.
+# - This script stops waiting on its own at --wait-limit (default 5400s, well under that 2h), exiting 8
+#   with the engine still running, so the orchestrator re-attaches instead of being cut off.
 # - The print timeout sits two minutes under the perl backstop, so agy's own timeout fires first
 #   and the resume path runs; the backstop is only for the case where everything else died.
 # - Liveness and kills go by the captured PID, never by a process-table pattern.
 
 set -u
 TAG=""; BRIEF=""; MODEL=""; PLAN=0; CONV=""; PROMPT=""; DIR="$PWD"; ATTACH=""
-BACKSTOP=3600; PT=""; STARTUP_LIMIT=300; FREEZE_LIMIT=1200
+BACKSTOP=3600; PT=""; STARTUP_LIMIT=300; FREEZE_LIMIT=1200; WAIT_LIMIT=5400; SCRIPT_START=$(date +%s)
 READS=(); ADDDIRS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,6 +50,7 @@ while [ $# -gt 0 ]; do
     --print-timeout) PT="$2"; shift 2;;
     --startup-limit) STARTUP_LIMIT="$2"; shift 2;;
     --freeze-limit) FREEZE_LIMIT="$2"; shift 2;;
+    --wait-limit) WAIT_LIMIT="$2"; shift 2;;
     --attach) ATTACH="$2"; TAG="$2"; shift 2;;
     *) echo "unknown arg: $1" >&2; exit 5;;
   esac
@@ -87,7 +93,7 @@ if [ -z "$ATTACH" ] && [ -z "$PROMPT" ]; then
 fi
 
 MODE=(); [ "$PLAN" -eq 1 ] && MODE=(--mode plan)
-AGY_PID=""; CHILD=0
+AGY_PID=""
 # On any exit, remove the pid file only when the engine is gone. A kill of this script leaves a
 # live engine and its pid file in place, so `--attach` can pick it up.
 cleanup() { alive "$AGY_PID" || rm -f "$PIDF"; }
@@ -97,13 +103,12 @@ trap 'exit 130' INT TERM
 launch() {  # $1 = conversation id or empty, $2 = prompt
   local conv="$1" prompt="$2"
   local convargs=(); [ -n "$conv" ] && convargs=(--conversation "$conv")
-  : > "$LOG"; rm -f "$EXITF"
-  perl -e 'use POSIX qw(setsid); setsid(); alarm shift; exec @ARGV' "$BACKSTOP" \
+  : > "$LOG"
+  perl "$HERE/detach.pl" "$PIDF" "$EXITF" "$BACKSTOP" \
     agy ${convargs[@]+"${convargs[@]}"} --dangerously-skip-permissions ${MODE[@]+"${MODE[@]}"} --model "$MODEL" \
     --output-format stream-json --print-timeout "$PT" ${ADDDIRS[@]+"${ADDDIRS[@]}"} \
-    -p "$prompt" > "$LOG" 2>&1 &
-  AGY_PID=$!; CHILD=1
-  echo "$AGY_PID" > "$PIDF"
+    -p "$prompt" > "$LOG" 2>&1 < /dev/null || { echo "launch failed" >&2; exit 5; }
+  AGY_PID="$(cat "$PIDF")"
   echo "launched agy pid=$AGY_PID log=$LOG model=$MODEL plan=$PLAN print-timeout=$PT"
 }
 
@@ -114,6 +119,9 @@ watch() {
   sleep 10 & wait $!
   while alive "$AGY_PID"; do
     now=$(date +%s)
+    if [ $((now - SCRIPT_START)) -ge "$WAIT_LIMIT" ]; then
+      echo "STILL RUNNING after ${WAIT_LIMIT}s: agy pid=$AGY_PID keeps working; relaunch with --attach $TAG"; exit 8
+    fi
     if [ ! -s "$LOG" ]; then
       [ $((now - started)) -ge "$STARTUP_LIMIT" ] && return 1
     else
@@ -128,10 +136,11 @@ watch() {
   return 0
 }
 
-reap() {  # record the engine's wait status when it is our child; an attached run has none
-  local st="unknown"
-  if [ "$CHILD" -eq 1 ]; then wait "$AGY_PID" 2>/dev/null; st=$?; fi
-  echo "$st" > "$EXITF"; AGY_PID=""
+reap() {  # read the engine's wait status, written by its supervisor once the engine is gone
+  local st="unknown" i
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF" ] && break; sleep 1; done
+  [ -s "$EXITF" ] && st="$(cat "$EXITF")" || echo "$st" > "$EXITF"
+  AGY_PID=""
   [ "$st" = "137" ] && return 1 || return 0
 }
 

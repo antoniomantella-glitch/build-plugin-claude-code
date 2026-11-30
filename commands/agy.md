@@ -29,7 +29,7 @@ Always the `(High)` row of the model family that the first row of `agy models` n
   --brief <project>/.build/briefs/<tag>.md
 ```
 
-Add `--plan` for a read-only review (plan mode is structurally read-only; the brief must also say report-only), `--add-dir` when the task spans several roots, `--conversation <id>` to continue an earlier run. Run it with `run_in_background: true` and end the turn; the script carries the watchdog, relaunches once on a startup hang, resumes once on a mid-run freeze or on an exit with no report, and wakes you exactly once, on exit. The engine runs detached: if the background job is killed, check `.build/runs/<tag>.pid` and re-attach with `--attach <tag>` while it lives. Never run `agy` by hand, never poll the log, never arm a Monitor.
+Add `--plan` for a read-only review (plan mode is structurally read-only; the brief must also say report-only), `--add-dir` when the task spans several roots, `--conversation <id>` to continue an earlier run. Run it with `run_in_background: true` and end the turn; the script carries the watchdog, relaunches once on a startup hang, resumes once on a mid-run freeze or on an exit with no report, and wakes you exactly once, on exit. The engine runs detached: if the background job is killed, check `.build/runs/<tag>.pid` and re-attach with `--attach <tag>` while it lives. Exit 8 means the run outlived the script's wait limit (kept under the harness's two-hour cap): re-attach the same way. Never run `agy` by hand, never poll the log, never arm a Monitor.
 
 ## 4. Read the exit
 
