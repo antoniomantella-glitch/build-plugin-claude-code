@@ -53,7 +53,15 @@ cd "$DIR" || { echo "cannot cd to $DIR" >&2; exit 5; }
 mkdir -p .build/runs
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG=".build/runs/$TAG.jsonl"; PIDF=".build/runs/$TAG.pid"; LAST=".build/runs/$TAG.last.md"; EXITF=".build/runs/$TAG.exit"
-alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+# Liveness: the supervisor's private status file marks the engine as gone even if its pid is reused.
+alive() { [ -n "${1:-}" ] && [ ! -e "$EXITF.$1" ] && kill -0 "$1" 2>/dev/null; }
+past_deadline() { [ $(( $(date +%s) - SCRIPT_START )) -ge "$WAIT_LIMIT" ]; }
+collect() {  # $1 = engine pid: publish its supervisor-written wait status as <tag>.exit
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF.$1" ] && break; sleep 1; done
+  if [ -s "$EXITF.$1" ]; then cp "$EXITF.$1" "$EXITF"; else echo "unknown" > "$EXITF"; fi
+}
+OWN_PID=""   # the engine this script launched or attached to; only it may have its pid file removed
 rm -f .build/stop-guard.count
 CODEX_PID=""
 
@@ -64,16 +72,16 @@ finish() {  # print the final message or the salvage, and exit with the code the
   if python3 "$HERE/codex-report.py" --quota "$LOG" >/dev/null 2>&1; then echo "QUOTA OR RATE LIMIT: back off per the unattended contract"; exit 7; fi
   exit "${1:-2}"
 }
-# On any exit, remove the pid file only when the engine is gone. A kill of this script leaves a
-# live engine and its pid file in place, so `--attach` can pick it up.
-cleanup() { alive "$CODEX_PID" || rm -f "$PIDF"; }
+# On any exit, remove the pid file only when it is ours and our engine is gone. A kill of this
+# script, or a refused second launch, leaves a live engine and its pid file in place.
+cleanup() { [ -n "$OWN_PID" ] && ! alive "$OWN_PID" && [ "$(cat "$PIDF" 2>/dev/null)" = "$OWN_PID" ] && rm -f "$PIDF"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 if [ -n "$ATTACH" ]; then
   [ -f "$PIDF" ] || { echo "no pid file for $TAG"; [ -f "$LOG" ] && finish; exit 5; }
-  CODEX_PID="$(cat "$PIDF")"
-  alive "$CODEX_PID" || { echo "engine for $TAG already exited"; CODEX_PID=""; finish; }
+  CODEX_PID="$(cat "$PIDF")"; OWN_PID="$CODEX_PID"
+  alive "$CODEX_PID" || { echo "engine for $TAG already exited"; collect "$CODEX_PID"; CODEX_PID=""; finish; }
   echo "attached to codex pid=$CODEX_PID log=$LOG"
 else
   [ -n "$TAG" ] && [ -n "$BRIEF" ] && [ -n "$MODEL" ] && [ -n "$EFFORT" ] || { echo "need --tag, --brief, --model, --effort" >&2; exit 5; }
@@ -131,14 +139,14 @@ else
     codex exec --json --color never "${SANDBOX_ARGS[@]}" ${GITCHK[@]+"${GITCHK[@]}"} \
     -m "$MODEL" -c model_reasoning_effort="$EFFORT" -o "$LAST" - < ".build/runs/$TAG.prompt" > "$LOG" 2>&1 \
     || { echo "launch failed" >&2; exit 5; }
-  CODEX_PID="$(cat "$PIDF")"
+  CODEX_PID="$(cat "$PIDF")"; OWN_PID="$CODEX_PID"
   echo "launched codex pid=$CODEX_PID log=$LOG model=$MODEL effort=$EFFORT sandbox=$SANDBOX"
 fi
 
 started=$(date +%s); sleep 10 & wait $!; frozen=0
 while alive "$CODEX_PID"; do
   now=$(date +%s)
-  if [ $((now - SCRIPT_START)) -ge "$WAIT_LIMIT" ]; then
+  if past_deadline; then
     echo "STILL RUNNING after ${WAIT_LIMIT}s: codex pid=$CODEX_PID keeps working; relaunch with --attach $TAG"; exit 8
   fi
   mt=$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null || echo "$now")   # GNU first: GNU `stat -f` prints filesystem info
@@ -150,21 +158,22 @@ while alive "$CODEX_PID"; do
   # (git itself is NOT in this list: a healthy review runs git diff and git log constantly.)
   if echo "$childcmd" | grep -qE '(^|/| )(less|more|ssh|security)( |$)|gh auth'; then
     echo "WEDGE: pager or credential child ($childcmd); killing"
-    kill "$CODEX_PID" 2>/dev/null; sleep 3; CODEX_PID=""
+    kill "$CODEX_PID" 2>/dev/null; sleep 3; collect "$CODEX_PID"; CODEX_PID=""
     finish 4
   fi
   if [ $((now - mt)) -gt "$FREEZE_LIMIT" ]; then
     # a long test or build inside one tool call is silent; give a live test/build child more time once
     if [ "$frozen" -eq 0 ] && echo "$childcmd" | grep -qE 'vitest|jest|npm|pnpm|bun|tsc|next|python|pytest|cargo|go '; then
-      frozen=1; echo "quiet ${FREEZE_LIMIT}s but a build/test child is live; allowing one more window"; sleep "$FREEZE_LIMIT"; continue
+      frozen=1; echo "quiet ${FREEZE_LIMIT}s but a build/test child is live; allowing one more window"
+      grace=$((WAIT_LIMIT - (now - SCRIPT_START))); [ "$grace" -gt "$FREEZE_LIMIT" ] && grace=$FREEZE_LIMIT
+      [ "$grace" -gt 0 ] && { sleep "$grace" & wait $!; }   # never past the wait limit, checked at the loop top
+      continue
     fi
     echo "FROZEN: no events for ${FREEZE_LIMIT}s and no live work child; killing"
-    kill "$CODEX_PID" 2>/dev/null; sleep 3; CODEX_PID=""
+    kill "$CODEX_PID" 2>/dev/null; sleep 3; collect "$CODEX_PID"; CODEX_PID=""
     finish 4
   fi
   sleep 30 & wait $!
 done
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF" ] && break; sleep 1; done   # written by the supervisor
-[ -s "$EXITF" ] || echo "unknown" > "$EXITF"
-CODEX_PID=""
+collect "$CODEX_PID"; CODEX_PID=""
 finish 2

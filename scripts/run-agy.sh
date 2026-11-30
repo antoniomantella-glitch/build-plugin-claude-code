@@ -60,7 +60,15 @@ mkdir -p .build/runs
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG=".build/runs/$TAG.jsonl"; PIDF=".build/runs/$TAG.pid"; EXITF=".build/runs/$TAG.exit"
 [ -n "$PT" ] || PT="$((BACKSTOP > 240 ? BACKSTOP - 120 : BACKSTOP))s"
-alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+# Liveness: the supervisor's private status file marks the engine as gone even if its pid is reused.
+alive() { [ -n "${1:-}" ] && [ ! -e "$EXITF.$1" ] && kill -0 "$1" 2>/dev/null; }
+past_deadline() { [ $(( $(date +%s) - SCRIPT_START )) -ge "$WAIT_LIMIT" ]; }
+collect() {  # $1 = engine pid: publish its supervisor-written wait status as <tag>.exit
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF.$1" ] && break; sleep 1; done
+  if [ -s "$EXITF.$1" ]; then cp "$EXITF.$1" "$EXITF"; else echo "unknown" > "$EXITF"; fi
+}
+OWN_PID=""   # the engine this script launched or attached to; only it may have its pid file removed
 has_report() { python3 "$HERE/agy-report.py" --check "$1" >/dev/null 2>&1; }
 is_quota() { python3 "$HERE/agy-report.py" --quota "$1" >/dev/null 2>&1; }
 conv_id() { python3 "$HERE/agy-report.py" --id "$1" 2>/dev/null; }
@@ -94,21 +102,21 @@ fi
 
 MODE=(); [ "$PLAN" -eq 1 ] && MODE=(--mode plan)
 AGY_PID=""
-# On any exit, remove the pid file only when the engine is gone. A kill of this script leaves a
-# live engine and its pid file in place, so `--attach` can pick it up.
-cleanup() { alive "$AGY_PID" || rm -f "$PIDF"; }
+# On any exit, remove the pid file only when it is ours and our engine is gone. A kill of this
+# script leaves a live engine and its pid file in place, so `--attach` can pick it up.
+cleanup() { [ -n "$OWN_PID" ] && ! alive "$OWN_PID" && [ "$(cat "$PIDF" 2>/dev/null)" = "$OWN_PID" ] && rm -f "$PIDF"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 launch() {  # $1 = conversation id or empty, $2 = prompt
   local conv="$1" prompt="$2"
   local convargs=(); [ -n "$conv" ] && convargs=(--conversation "$conv")
-  : > "$LOG"
+  : > "$LOG"; rm -f "$EXITF"
   perl "$HERE/detach.pl" "$PIDF" "$EXITF" "$BACKSTOP" \
     agy ${convargs[@]+"${convargs[@]}"} --dangerously-skip-permissions ${MODE[@]+"${MODE[@]}"} --model "$MODEL" \
     --output-format stream-json --print-timeout "$PT" ${ADDDIRS[@]+"${ADDDIRS[@]}"} \
     -p "$prompt" > "$LOG" 2>&1 < /dev/null || { echo "launch failed" >&2; exit 5; }
-  AGY_PID="$(cat "$PIDF")"
+  AGY_PID="$(cat "$PIDF")"; OWN_PID="$AGY_PID"
   echo "launched agy pid=$AGY_PID log=$LOG model=$MODEL plan=$PLAN print-timeout=$PT"
 }
 
@@ -119,7 +127,7 @@ watch() {
   sleep 10 & wait $!
   while alive "$AGY_PID"; do
     now=$(date +%s)
-    if [ $((now - SCRIPT_START)) -ge "$WAIT_LIMIT" ]; then
+    if past_deadline; then
       echo "STILL RUNNING after ${WAIT_LIMIT}s: agy pid=$AGY_PID keeps working; relaunch with --attach $TAG"; exit 8
     fi
     if [ ! -s "$LOG" ]; then
@@ -127,7 +135,8 @@ watch() {
     else
       mt=$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null || echo "$now")   # GNU first: GNU `stat -f` prints filesystem info
       if [ $((now - mt)) -gt "$FREEZE_LIMIT" ]; then
-        grep -q '"event": *"result"' "$LOG" && return 0   # finished; lingering zombie
+        # finished but lingering: stop it so the reap below never waits on a process that is done
+        grep -q '"event": *"result"' "$LOG" && { kill "$AGY_PID" 2>/dev/null; return 0; }
         return 2
       fi
     fi
@@ -136,12 +145,13 @@ watch() {
   return 0
 }
 
-reap() {  # read the engine's wait status, written by its supervisor once the engine is gone
-  local st="unknown" i
-  for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$EXITF" ] && break; sleep 1; done
-  [ -s "$EXITF" ] && st="$(cat "$EXITF")" || echo "$st" > "$EXITF"
-  AGY_PID=""
-  [ "$st" = "137" ] && return 1 || return 0
+reap() {  # wait until the engine is really gone, then read the status its supervisor wrote
+  while alive "$AGY_PID"; do
+    past_deadline && { echo "STILL RUNNING after ${WAIT_LIMIT}s: agy pid=$AGY_PID keeps working; relaunch with --attach $TAG"; exit 8; }
+    sleep 5
+  done
+  collect "$AGY_PID"; AGY_PID=""
+  [ "$(cat "$EXITF")" = "137" ] && return 1 || return 0
 }
 
 finish() {  # print the report and exit with the code the ladder reads
@@ -156,8 +166,8 @@ finish() {  # print the report and exit with the code the ladder reads
 # ---- attempt 1 (or attach to a run whose launcher died)
 if [ -n "$ATTACH" ]; then
   [ -f "$PIDF" ] || { echo "no pid file for $TAG"; [ -f "$LOG" ] && finish; exit 5; }
-  AGY_PID="$(cat "$PIDF")"
-  alive "$AGY_PID" || { echo "engine for $TAG already exited"; AGY_PID=""; finish; }
+  AGY_PID="$(cat "$PIDF")"; OWN_PID="$AGY_PID"
+  alive "$AGY_PID" || { echo "engine for $TAG already exited"; collect "$AGY_PID"; AGY_PID=""; finish; }
   echo "attached to agy pid=$AGY_PID log=$LOG"
 else
   launch "$CONV" "$PROMPT"

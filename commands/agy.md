@@ -33,7 +33,7 @@ Add `--plan` for a read-only review (plan mode is structurally read-only; the br
 
 ## 4. Read the exit
 
-The script prints the model that ran, the tool trail, the outcome, and the report text, and exits `0` (report present), `2` (finished, no report), `3` (startup hang twice), `4` (frozen twice), `5` (launch failed, including a refused second launch on a live engine), `6` (engine killed by SIGKILL, usually memory), or `7` (quota or rate limit). A report-bearing run with `status: ERROR` is a good run: agy stamps the whole run ERROR when one tool call fails. Codes 2 to 5 are one failure each on the retry ladder in the unattended contract: relaunch the same call, then once more after a five-minute wait, then report the engine dead. Codes 6 and 7 follow the contract's memory and quota rules.
+The script prints the model that ran, the tool trail, the outcome, and the report text, and exits `0` (report present), `2` (finished, no report), `3` (startup hang twice), `4` (frozen twice), `5` (launch failed, including a refused second launch on a live engine), `6` (engine killed by SIGKILL, usually memory), `7` (quota or rate limit), or `8` (still running at the wait limit: re-attach with `--attach <tag>`, never a failure). A report-bearing run with `status: ERROR` is a good run: agy stamps the whole run ERROR when one tool call fails. Codes 2 to 5 are one failure each on the retry ladder in the unattended contract: relaunch the same call, then once more after a five-minute wait, then report the engine dead. Codes 6 and 7 follow the contract's memory and quota rules.
 
 ## 5. Verify, relay, sweep
 

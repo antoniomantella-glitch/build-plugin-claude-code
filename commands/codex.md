@@ -43,7 +43,7 @@ Add `--readonly` for a review or answer-only task. Run it with `run_in_backgroun
 
 ## 4. Read the exit
 
-The script prints the final message verbatim (or a salvage from the event log, labelled as such) and exits `0` (message present), `2` (finished, no message), `4` (frozen and killed), `5` (launch failed, including a refused second launch on a live engine), `6` (engine killed by SIGKILL, usually memory), or `7` (quota or rate limit). Codes 2, 4, and 5 are one failure each on the retry ladder in the unattended contract: relaunch the same call, then once more after a five-minute wait, then report the engine dead. Codes 6 and 7 follow the contract's memory and quota rules.
+The script prints the final message verbatim (or a salvage from the event log, labelled as such) and exits `0` (message present), `2` (finished, no message), `4` (frozen and killed), `5` (launch failed, including a refused second launch on a live engine), `6` (engine killed by SIGKILL, usually memory), `7` (quota or rate limit), or `8` (still running at the wait limit: re-attach with `--attach <tag>`, never a failure). Codes 2, 4, and 5 are one failure each on the retry ladder in the unattended contract: relaunch the same call, then once more after a five-minute wait, then report the engine dead. Codes 6 and 7 follow the contract's memory and quota rules.
 
 ## 5. Verify, relay, sweep
 
